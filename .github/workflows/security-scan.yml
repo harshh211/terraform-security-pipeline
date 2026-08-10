@@ -64,3 +64,44 @@ jobs:
         with:
           sarif_file: tfsec.sarif
           category: tfsec
+
+delta:
+    name: Checkov delta (PR only)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install Checkov
+        run: pip install checkov
+
+      - name: Scan base branch
+        run: |
+          git worktree add /tmp/base ${{ github.event.pull_request.base.sha }}
+          checkov -d /tmp/base/terraform \
+            --external-checks-dir /tmp/base/custom_checks \
+            -o json --output-file-path /tmp/base_report \
+            --soft-fail || true
+          mv /tmp/base_report/results_json.json /tmp/base.json
+
+      - name: Scan PR branch
+        run: |
+          checkov -d terraform \
+            --external-checks-dir custom_checks \
+            -o json --output-file-path /tmp/head_report \
+            --soft-fail || true
+          mv /tmp/head_report/results_json.json /tmp/head.json
+
+      - name: Build delta comment
+        run: python3 scripts/delta_scan.py /tmp/base.json /tmp/head.json > /tmp/delta.md
+
+      - name: Post comment
+        uses: peter-evans/create-or-update-comment@v4
+        with:
+          issue-number: ${{ github.event.pull_request.number }}
+          body-path: /tmp/delta.md
