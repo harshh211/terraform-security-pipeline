@@ -33,7 +33,7 @@ jobs:
           sarif_file: results.sarif
           category: checkov
 
-      # Your existing gate — unchanged, still blocks on the allowlist only.
+      # Gate — blocks only on the allowlist of critical/high checks.
       - name: Run Checkov (gate)
         uses: bridgecrewio/checkov-action@v12
         with:
@@ -65,7 +65,7 @@ jobs:
           sarif_file: tfsec.sarif
           category: tfsec
 
-delta:
+  delta:
     name: Checkov delta (PR only)
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
