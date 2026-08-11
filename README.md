@@ -31,13 +31,16 @@ engineering the rest of my portfolio didn't cover yet.
 ```
 Terraform source (.tf files)
         │
-        ├──► Checkov ──► policy gate (blocks the build on critical/high findings)
-        ├──► tfsec ────► report-only
-        ├──► Trivy ────► config + secret scanning (local, comparison)
-        └──► gitleaks ─► secret scanning (local, comparison)
+        ├──► Checkov ──┬─► policy gate (blocks the build on critical/high findings)
+        │              └─► full scan ──► SARIF ──► GitHub Code Scanning
+        ├──► tfsec ──────► report-only ──► SARIF ──► GitHub Code Scanning
+        ├──► Trivy ──────► config + secret scanning (local, comparison)
+        └──► gitleaks ───► secret scanning (local, comparison)
         │
    GitHub Actions
    (runs on every push / PR to main)
+        │
+        └──► pull requests only: delta scan (base vs head) ──► PR comment
 ```
 
 ## What's actually built
@@ -72,6 +75,20 @@ runs on every push and pull request to `main`:
   of noisy.
 - **tfsec** runs in report-only mode for comparison, so both tools' output is
   visible without duplicating the enforcement.
+
+- **Code Scanning integration** — both tools emit SARIF, uploaded under
+  separate categories so neither overwrites the other. Findings land in the
+  repo's Security tab and as inline annotations on the exact lines of a pull
+  request diff. Reporting covers the full check suite; the gate stays narrow.
+- **PR delta scan** — on pull requests only, Checkov runs twice (once against
+  the base commit, once against the head) and
+  [`scripts/delta_scan.py`](scripts/delta_scan.py) diffs the two reports,
+  posting new vs. fixed findings as a PR comment. A gate that re-reports every
+  pre-existing finding on every PR gets ignored; one that reports only what
+  *this change* introduced gets read. Validated end-to-end in
+  [PR #2](https://github.com/harshh211/terraform-security-pipeline/pull/2),
+  where a deliberately insecure S3 bucket produced a clean
+  `Base: 0 findings · Head: 11 findings` delta before being removed.
 
 The gate went from failing on an intentionally insecure `main` branch to
 passing after remediation — visible directly in the [Actions history](https://github.com/harshh211/terraform-security-pipeline/actions).
@@ -116,9 +133,10 @@ The check is wired directly into the CI policy gate, not just run locally.
 
 ```
 terraform/          Infrastructure — network, compute, IAM, S3, variables
-custom_checks/       Custom Checkov policy (CKV_CUSTOM_1) + test fixture
+custom_checks/      Custom Checkov policy (CKV_CUSTOM_1) + test fixture
+scripts/            delta_scan.py — diffs two Checkov JSON reports
 .github/workflows/  CI pipeline definition
-docs/findings.md     Full scan history: every finding, every fix, with reasoning
+docs/findings.md    Full scan history: every finding, every fix, with reasoning
 ```
 
 ## Running it locally
@@ -135,5 +153,5 @@ No AWS account or credentials required — everything here is static analysis.
 
 ## Stack
 
-Terraform · Checkov · tfsec · Trivy · gitleaks · GitHub Actions
+Terraform · Checkov · tfsec · Trivy · gitleaks · GitHub Actions · SARIF / GitHub Code Scanning
 
