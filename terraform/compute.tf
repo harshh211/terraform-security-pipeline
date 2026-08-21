@@ -15,6 +15,7 @@ resource "aws_instance" "app_server" {
   metadata_options {
     http_tokens = "required"
   }
+  tags = var.common_tags
 }
 
 resource "aws_db_instance" "app_db" {
@@ -35,4 +36,5 @@ resource "aws_db_instance" "app_db" {
   enabled_cloudwatch_logs_exports      = ["error", "general", "slowquery"]
   monitoring_interval                  = 60
   monitoring_role_arn                  = aws_iam_role.rds_monitoring.arn
+  tags = var.common_tags
 }

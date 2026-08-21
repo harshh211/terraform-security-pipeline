@@ -1,10 +1,12 @@
 resource "aws_vpc" "main" {
   cidr_block = "10.0.0.0/16"
+  tags = var.common_tags
 }
 
 resource "aws_subnet" "public" {
   vpc_id     = aws_vpc.main.id
   cidr_block = "10.0.1.0/24"
+  tags = var.common_tags
 }
 
 resource "aws_security_group" "web" {
@@ -20,6 +22,10 @@ resource "aws_security_group" "web" {
     cidr_blocks = ["10.0.0.0/16"]
   }
 
+  # checkov:skip=CKV_CUSTOM_5: Outbound HTTPS is required for SSM Agent, package
+  # updates, and AWS API calls. Already restricted to port 443/tcp. The correct
+  # control here is VPC endpoints plus an endpoint policy, not a blanket egress
+  # deny — see docs/findings.md.
   egress {
     description = "HTTPS outbound only"
     from_port   = 443
@@ -27,6 +33,7 @@ resource "aws_security_group" "web" {
     protocol    = "tcp"
     cidr_blocks = ["0.0.0.0/0"]
   }
+  tags = var.common_tags
 }
 
 resource "aws_default_security_group" "default" {

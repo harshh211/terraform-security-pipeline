@@ -15,3 +15,12 @@ variable "ci_trusted_role_name" {
   type        = string
   default     = "github-actions-deployer"
 }
+
+variable "common_tags" {
+  description = "Tags applied to every taggable resource"
+  type        = map(string)
+  default = {
+    Owner       = "platform-team"
+    Environment = "dev"
+  }
+}
