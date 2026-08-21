@@ -5,8 +5,8 @@
 Shift-left security for AWS infrastructure-as-code: Terraform scanned automatically
 by Checkov, tfsec, Trivy, and gitleaks, enforced by a GitHub Actions policy gate
 that blocks insecure infrastructure before it can ever be deployed — plus a
-custom-written Checkov policy that catches a real gap none of the four
-off-the-shelf tools could.
+unit-tested library of custom Checkov policies covering gaps none of the four
+off-the-shelf tools close.
 
 **Result: started at 45 failed security checks across the infrastructure.
 Ended at 0.** Every finding was either fixed or is documented with a reasoned
@@ -40,7 +40,8 @@ Terraform source (.tf files)
    GitHub Actions
    (runs on every push / PR to main)
         │
-        └──► pull requests only: delta scan (base vs head) ──► PR comment
+        ├──► pull requests only: delta scan (base vs head) ──► PR comment
+        └──► custom policy unit tests (pytest)
 ```
 
 ## What's actually built
@@ -75,7 +76,6 @@ runs on every push and pull request to `main`:
   of noisy.
 - **tfsec** runs in report-only mode for comparison, so both tools' output is
   visible without duplicating the enforcement.
-
 - **Code Scanning integration** — both tools emit SARIF, uploaded under
   separate categories so neither overwrites the other. Findings land in the
   repo's Security tab and as inline annotations on the exact lines of a pull
@@ -89,6 +89,8 @@ runs on every push and pull request to `main`:
   [PR #2](https://github.com/harshh211/terraform-security-pipeline/pull/2),
   where a deliberately insecure S3 bucket produced a clean
   `Base: 0 findings · Head: 11 findings` delta before being removed.
+- **Custom policy unit tests** — the pytest suite below runs on every push and
+  pull request.
 
 The gate went from failing on an intentionally insecure `main` branch to
 passing after remediation — visible directly in the [Actions history](https://github.com/harshh211/terraform-security-pipeline/actions).
@@ -107,7 +109,7 @@ Same infrastructure, different built-in opinions about what "encrypted"
 means — not a bug in either tool, a real baseline disagreement worth
 knowing about before you trust any single scanner's "clean" result.
 
-## The secrets-scan gap (and why the custom policy exists)
+## The secrets-scan gap (and why the policy library exists)
 
 `compute.tf` originally had a hardcoded RDS password. Three purpose-built
 secret-detection tools were run against it — and every one missed it, for a
@@ -127,13 +129,50 @@ credentials and weak against human-chosen ones. That gap is what motivated
 `api_key`), regardless of what the value looks like. Detection by attribute
 name instead of value shape closes the exact hole the other three shared.
 
-The check is wired directly into the CI policy gate, not just run locally.
+That check was the start of a small policy library. Three more followed, each
+covering something the off-the-shelf rules don't:
+
+| ID | Policy | Why it's custom |
+|---|---|---|
+| `CKV_CUSTOM_1` | No hardcoded literals on sensitive-named attributes | Detects by attribute name, not value shape — catches human-chosen passwords that entropy-based scanners miss |
+| `CKV_CUSTOM_2` | Taggable resources carry `Owner` and `Environment` | Tag schemas are org-specific; no built-in check knows yours. Empty-string tags count as missing |
+| `CKV_CUSTOM_5` | No security group egress to `0.0.0.0/0` | Built-in checks are strict on ingress and lenient on egress — but egress is how data leaves and how C2 beacons out |
+| `CKV_CUSTOM_6` | Wildcard IAM `Allow` statements must carry a `Condition` | Fires only when a statement is both `Allow` *and* wildcard-scoped, so it stays high-signal instead of flagging every narrow policy |
+
+All four are wired directly into the CI pipeline, not just run locally.
+
+## Testing the policies
+
+A policy that silently passes is worse than no policy — it produces a green
+build and false confidence. So every custom check is unit-tested:
+[`tests/test_custom_policies.py`](tests/test_custom_policies.py) runs the real
+Checkov engine over a
+[deliberately insecure fixture](tests/fixtures/fail/main.tf) and a
+[correctly written one](tests/fixtures/pass/main.tf), asserting that each check
+fires on the first and stays silent on the second. Eight tests: four policies ×
+two directions. The false-positive half matters as much as the detection half.
+
+The suite runs in CI on every push and pull request, and it has already earned
+its keep twice:
+
+- **CKV_CUSTOM_6 silently passed on `jsonencode` policies.** The check assumed
+  an IAM policy document arrives as a JSON string, but Checkov evaluates
+  `jsonencode({...})` at parse time and hands the check a dict — so it hit the
+  type guard and returned PASSED without inspecting anything. Plenty of real
+  Terraform uses `jsonencode`, so this was a live gap, not a fixture artifact.
+- **`self.details` produced schema-invalid SARIF.** Checkov renders `details`
+  into a SARIF `attachments` entry without the `artifactLocation` and
+  object-typed `description` the spec requires, so GitHub rejected the entire
+  upload. Caught by CI, not by local testing.
+
+Run them locally with `python -m pytest tests/ -v`.
 
 ## Repository structure
 
 ```
 terraform/          Infrastructure — network, compute, IAM, S3, variables
-custom_checks/      Custom Checkov policy (CKV_CUSTOM_1) + test fixture
+custom_checks/      Custom Checkov policy library (CKV_CUSTOM_1, 2, 5, 6)
+tests/              pytest suite + pass/fail Terraform fixtures
 scripts/            delta_scan.py — diffs two Checkov JSON reports
 .github/workflows/  CI pipeline definition
 docs/findings.md    Full scan history: every finding, every fix, with reasoning
@@ -143,15 +182,15 @@ docs/findings.md    Full scan history: every finding, every fix, with reasoning
 
 ```bash
 brew install hashicorp/tap/terraform
-pip3 install checkov
+pip3 install checkov pytest
 
 terraform -chdir=terraform init
 checkov -d terraform --external-checks-dir custom_checks
+python3 -m pytest tests/ -v
 ```
 
 No AWS account or credentials required — everything here is static analysis.
 
 ## Stack
 
-Terraform · Checkov · tfsec · Trivy · gitleaks · GitHub Actions · SARIF / GitHub Code Scanning
-
+Terraform · Checkov · tfsec · Trivy · gitleaks · GitHub Actions · pytest · SARIF / GitHub Code Scanning
