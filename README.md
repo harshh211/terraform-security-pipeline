@@ -6,11 +6,16 @@ Shift-left security for AWS infrastructure-as-code: Terraform scanned automatica
 by Checkov, tfsec, Trivy, and gitleaks, enforced by a GitHub Actions policy gate
 that blocks insecure infrastructure before it can ever be deployed — plus a
 unit-tested library of custom Checkov policies covering gaps none of the four
-off-the-shelf tools close.
+off-the-shelf tools close, PR delta scanning so reviewers see only what a change
+introduced, and SARIF integration so every finding lands inline on the diff.
 
 **Result: started at 45 failed security checks across the infrastructure.
 Ended at 0.** Every finding was either fixed or is documented with a reasoned
-justification in [`docs/findings.md`](docs/findings.md).
+justification in [`docs/findings.md`](docs/findings.md). The policy library
+added later surfaced 9 further findings against the same infrastructure —
+8 missing-tag findings and one open-egress rule — all resolved the same way:
+fixed, or accepted and documented. The repository currently sits at **0 open
+Code Scanning alerts.**
 
 > **Note:** `terraform apply` is never run in this project. Everything here is
 > static analysis against Terraform source — the pipeline reads the files,
@@ -48,20 +53,23 @@ Terraform source (.tf files)
 
 A realistic small AWS environment, entirely in Terraform:
 
-- **Networking** — VPC, subnet, security group (HTTPS-only, scoped to the
-  internal network), locked-down default security group, VPC Flow Logs to a
+- **Networking** — VPC, subnet, security group (HTTPS-only outbound, restricted
+  inbound), locked-down default security group, VPC Flow Logs to a
   KMS-encrypted CloudWatch log group
 - **Compute** — EC2 instance (IMDSv2 required, encrypted EBS, private,
   instance profile attached, detailed monitoring), RDS MySQL (private,
-  encrypted, Multi-AZ, IAM auth, deletion protection, CloudWatch log exports,
-  enhanced monitoring)
+  encrypted, Multi-AZ, IAM auth, deletion protection, 7-day backup retention,
+  CloudWatch log exports, enhanced monitoring)
 - **Storage** — primary S3 bucket (KMS encryption, versioning, lifecycle
   rules, event notifications, access logging, cross-region replication),
   plus a log-delivery bucket and a replication target bucket, each held to
-  the same security bar as the primary bucket
+  the same security bar as the primary bucket — including the log bucket's
+  own access logging
 - **IAM** — every role and policy scoped to least privilege; the CI
   deployment role's trust policy is scoped to one named principal rather
   than the AWS account root
+- **Tagging** — every taggable resource carries `Owner` and `Environment`,
+  defined once via a shared `common_tags` variable
 
 ## The pipeline
 
@@ -70,8 +78,8 @@ runs on every push and pull request to `main`:
 
 - **Checkov** runs as a hard policy gate. It enforces an explicit allowlist
   of check IDs covering public exposure (open SSH/RDP, public S3/RDS),
-  privilege escalation and wildcard IAM policies, and the custom hardcoded-
-  secret check below. A build fails if any of these trip — nothing else in
+  privilege escalation and wildcard IAM policies, and the custom checks
+  described below. A build fails if any of these trip — nothing else in
   the check suite blocks the build, which keeps the gate meaningful instead
   of noisy.
 - **tfsec** runs in report-only mode for comparison, so both tools' output is
@@ -85,12 +93,13 @@ runs on every push and pull request to `main`:
   [`scripts/delta_scan.py`](scripts/delta_scan.py) diffs the two reports,
   posting new vs. fixed findings as a PR comment. A gate that re-reports every
   pre-existing finding on every PR gets ignored; one that reports only what
-  *this change* introduced gets read. Validated end-to-end in
-  [PR #2](https://github.com/harshh211/terraform-security-pipeline/pull/2),
-  where a deliberately insecure S3 bucket produced a clean
-  `Base: 0 findings · Head: 11 findings` delta before being removed.
-- **Custom policy unit tests** — the pytest suite below runs on every push and
-  pull request.
+  *this change* introduced gets read. Validated end-to-end against all three
+  outcomes — new findings ([PR #2](https://github.com/harshh211/terraform-security-pipeline/pull/2),
+  a deliberately insecure S3 bucket producing `Base: 0 · Head: 11`), fixed
+  findings (the tag remediation PR, `Base: 9 · Head: 0`), and no change
+  (a docs-only PR, `Base: 0 · Head: 0`).
+- **Custom policy unit tests** — the pytest suite described below runs on
+  every push and pull request.
 
 The gate went from failing on an intentionally insecure `main` branch to
 passing after remediation — visible directly in the [Actions history](https://github.com/harshh211/terraform-security-pipeline/actions).
@@ -108,6 +117,16 @@ encryption). Where they're actually useful side by side:
 Same infrastructure, different built-in opinions about what "encrypted"
 means — not a bug in either tool, a real baseline disagreement worth
 knowing about before you trust any single scanner's "clean" result.
+
+A second disagreement surfaced later, on IAM policy scoping: tfsec flags any
+policy containing a `*` character anywhere, including inside a resource ARN
+used as a naming-convention prefix (`role/ci-deploy-target-*`) or a mandatory
+trailing wildcard on a dynamically-created log stream ARN. Checkov's custom
+`CKV_CUSTOM_6` (below) checks whether a broad grant is actually scoped —
+by `Resource`, by `Condition`, or both — rather than whether the character
+`*` appears anywhere in the document. Both tfsec findings were reviewed and
+dismissed as false positives with the reasoning recorded in
+[`docs/findings.md`](docs/findings.md) and in GitHub's own alert history.
 
 ## The secrets-scan gap (and why the policy library exists)
 
@@ -166,6 +185,35 @@ its keep twice:
   upload. Caught by CI, not by local testing.
 
 Run them locally with `python -m pytest tests/ -v`.
+
+## Remediating what the policy library found
+
+Running the new policies against the real infrastructure for the first time
+surfaced 9 findings — proof the library does more than pass its own tests.
+
+- **8 missing-tag findings** (`CKV_CUSTOM_2`) across compute, network, and S3.
+  Fixed by defining a `common_tags` variable once and referencing it on every
+  resource, rather than repeating literal tags eight times.
+- **1 open-egress finding** (`CKV_CUSTOM_5`) on the web security group.
+  Reviewed and accepted rather than fixed: the instance genuinely needs
+  outbound HTTPS for SSM Agent, package updates, and AWS API calls, egress is
+  already restricted to a single port and protocol, and the correct
+  mitigation — VPC interface endpoints — is beyond this project's static-
+  analysis scope. Documented with a `checkov:skip` comment in the Terraform,
+  a full write-up in `docs/findings.md`, and a "won't fix" dismissal with
+  reasoning on the GitHub alert itself.
+
+`CKV_CUSTOM_6` passed 4 for 4 on the first run — the IAM policies were
+already properly scoped from the original remediation pass.
+
+The same pass also triaged the 6 pre-existing tfsec findings that predated
+the policy library: 2 were genuine gaps and fixed (RDS backup retention, S3
+log-bucket access logging), 2 were the two IAM wildcard false positives
+described above, 1 duplicated the already-accepted egress finding, and 1
+(RDS Performance Insights) was dismissed as a cost/observability setting
+rather than a security control. Full reasoning for every dismissal lives in
+[`docs/findings.md`](docs/findings.md) and in GitHub's Code Scanning alert
+history.
 
 ## Repository structure
 
