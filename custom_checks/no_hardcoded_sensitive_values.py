@@ -35,7 +35,6 @@ class NoHardcodedSensitiveValues(BaseResourceCheck):
                 continue
             actual = value[0]
             if isinstance(actual, str) and not REFERENCE_PATTERN.match(actual):
-                self.details = [f"Attribute '{key}' is set to a hardcoded literal value"]
                 return CheckResult.FAILED
         return CheckResult.PASSED
 
