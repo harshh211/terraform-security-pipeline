@@ -30,13 +30,16 @@ class IamRequiresCondition(BaseResourceCheck):
             return CheckResult.PASSED
 
         raw = policy[0]
-        if not isinstance(raw, str):
-            # Rendered by a data source or variable — nothing to inspect here.
-            return CheckResult.PASSED
-
-        try:
-            document = json.loads(raw)
-        except (ValueError, TypeError):
+        if isinstance(raw, dict):
+            # jsonencode({...}) — Checkov already evaluated it into a dict.
+            document = raw
+        elif isinstance(raw, str):
+            try:
+                document = json.loads(raw)
+            except (ValueError, TypeError):
+                # Rendered by a variable or data source — nothing to inspect.
+                return CheckResult.PASSED
+        else:
             return CheckResult.PASSED
 
         for statement in self._as_list(document.get("Statement")):
