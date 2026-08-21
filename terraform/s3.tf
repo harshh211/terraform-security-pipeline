@@ -22,6 +22,7 @@ resource "aws_kms_key" "s3_key" {
 
 resource "aws_s3_bucket" "data_bucket" {
   bucket = "harsh-devsecops-data-bucket"
+  tags   = var.common_tags
 }
 
 resource "aws_s3_bucket_versioning" "data_bucket" {
@@ -81,6 +82,7 @@ resource "aws_s3_bucket_logging" "data_bucket" {
 
 resource "aws_s3_bucket" "log_bucket" {
   bucket = "harsh-devsecops-log-bucket"
+  tags   = var.common_tags
 }
 
 resource "aws_s3_bucket_versioning" "log_bucket" {
@@ -132,6 +134,7 @@ resource "aws_s3_bucket_notification" "log_bucket" {
 
 resource "aws_s3_bucket" "replica_bucket" {
   bucket = "harsh-devsecops-replica-bucket"
+  tags   = var.common_tags
 }
 
 resource "aws_s3_bucket_versioning" "replica_bucket" {
