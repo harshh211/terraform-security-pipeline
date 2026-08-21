@@ -120,6 +120,52 @@ Verified with a true-positive/true-negative pair: a fixture with a
 hardcoded literal password fails; the real terraform/ directory, where
 the RDS password is a variable reference, passes cleanly.
 
+## Custom policies: CKV_CUSTOM_2, 5, 6
+
+CKV_CUSTOM_1 proved the approach works, so it became the first entry in a
+policy library rather than a one-off. Three more followed, each chosen because
+an off-the-shelf scanner structurally can't cover it:
+
+| ID | Policy | Why no built-in check covers it |
+|---|---|---|
+| CKV_CUSTOM_2 | Taggable resources carry Owner and Environment | Tag schemas are org-specific. A vendor can't ship a rule for a convention only your team has. Empty-string tag values count as missing — otherwise `Owner = ""` passes and defeats the purpose |
+| CKV_CUSTOM_5 | No security group egress to 0.0.0.0/0 | Built-in rules are strict on ingress and lenient on egress. Egress is the exfiltration and C2 path, and it gets far less scrutiny than it deserves |
+| CKV_CUSTOM_6 | Wildcard IAM Allow statements must carry a Condition | Existing wildcard checks flag `Action: "*"` but say nothing about scoping. This fires only when a statement is both Allow *and* wildcard-scoped, keeping it high-signal instead of flagging every narrow policy |
+
+### First run against the real infrastructure
+
+9 failures: 8 missing-tag findings across compute, network, and S3, plus one
+open-egress finding on `aws_security_group.web`. CKV_CUSTOM_6 passed 4/4 —
+the IAM policies were already scoped from the earlier remediation work.
+
+The 8 tag findings were fixed by defining a `common_tags` variable once and
+referencing it, rather than repeating literal tags on eight resources. Changing
+the environment later is now a one-line edit. Verified: 8 passed, 0 failed.
+
+The egress finding was accepted rather than fixed — reasoning below.
+
+### Bugs the test suite caught
+
+Two, neither of which local eyeballing would have surfaced:
+
+**CKV_CUSTOM_6 silently passed on `jsonencode` policies.** The check assumed an
+IAM policy document arrives as a JSON string and parsed it with `json.loads`.
+But Checkov evaluates `jsonencode({...})` during parsing and hands the check a
+Python dict — so it hit the `isinstance(raw, str)` guard and returned PASSED
+without inspecting anything. Since `jsonencode` is the idiomatic way to write
+IAM policies in Terraform, the check would have missed most real-world
+policies. Fixed by accepting both a dict and a JSON string.
+
+**`self.details` produced schema-invalid SARIF.** Checkov renders a check's
+`details` into a SARIF `attachments` entry, but omits the `artifactLocation`
+and object-typed `description` the SARIF schema requires. GitHub rejected the
+entire upload — not just the affected findings — so the whole Code Scanning
+integration failed silently while the checks themselves ran fine. Fixed by
+dropping `self.details` from all four policies. The check name already carries
+the message, and a valid upload is worth more than a per-finding detail string.
+
+The second bug is the argument for testing in CI specifically: it only appeared
+at the SARIF upload step, which doesn't run locally.
 
 ## CKV_CUSTOM_5 — accepted exception: outbound HTTPS on `aws_security_group.web`
 
