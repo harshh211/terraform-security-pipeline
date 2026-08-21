@@ -22,6 +22,10 @@ resource "aws_security_group" "web" {
     cidr_blocks = ["10.0.0.0/16"]
   }
 
+  # checkov:skip=CKV_CUSTOM_5: Outbound HTTPS is required for SSM Agent, package
+  # updates, and AWS API calls. Already restricted to port 443/tcp. The correct
+  # control here is VPC endpoints plus an endpoint policy, not a blanket egress
+  # deny — see docs/findings.md.
   egress {
     description = "HTTPS outbound only"
     from_port   = 443
