@@ -119,3 +119,25 @@ addition to the ${...} form.
 Verified with a true-positive/true-negative pair: a fixture with a
 hardcoded literal password fails; the real terraform/ directory, where
 the RDS password is a variable reference, passes cleanly.
+
+
+## CKV_CUSTOM_5 — accepted exception: outbound HTTPS on `aws_security_group.web`
+
+**Finding:** the web security group permits egress to `0.0.0.0/0` on port 443/tcp.
+
+**Decision:** accepted, not remediated.
+
+**Reasoning:** the instance needs outbound HTTPS to function — SSM Agent
+connectivity, package updates, and AWS API calls all require it. Egress is
+already narrowed to a single port and protocol rather than left wide open.
+
+Denying egress outright would break the workload, and a control that breaks
+the thing it protects gets reverted. The appropriate mitigation is VPC
+interface endpoints with an endpoint policy, keeping AWS-bound traffic off
+the public internet entirely — infrastructure beyond this project's static-
+analysis scope.
+
+**Residual risk:** outbound HTTPS to arbitrary hosts remains a viable path for
+data exfiltration and C2 beaconing. Detection, not prevention, is the control
+layer for this — VPC Flow Logs are enabled and shipped to a KMS-encrypted
+CloudWatch log group.
