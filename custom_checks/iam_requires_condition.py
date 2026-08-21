@@ -56,9 +56,7 @@ class IamRequiresCondition(BaseResourceCheck):
                 isinstance(a, str) and a.endswith("*") for a in actions
             )
             if broad:
-                self.details = [
-                    "Allow statement grants wildcard access with no Condition block"
-                ]
+                
                 return CheckResult.FAILED
 
         return CheckResult.PASSED

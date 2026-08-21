@@ -24,13 +24,11 @@ class RequiredTags(BaseResourceCheck):
     def scan_resource_conf(self, conf: Dict[str, List[Any]]) -> CheckResult:
         tags = conf.get("tags")
         if not tags or not isinstance(tags[0], dict):
-            self.details = [f"Missing required tags: {', '.join(sorted(REQUIRED_TAGS))}"]
             return CheckResult.FAILED
 
         present = {k for k, v in tags[0].items() if v not in (None, "")}
         missing = REQUIRED_TAGS - present
         if missing:
-            self.details = [f"Missing required tags: {', '.join(sorted(missing))}"]
             return CheckResult.FAILED
         return CheckResult.PASSED
 

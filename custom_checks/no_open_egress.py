@@ -36,14 +36,12 @@ class NoOpenEgress(BaseResourceCheck):
         rule_type = conf.get("type")
         if rule_type and rule_type[0] == "egress":
             if self._blocks_are_open([conf]):
-                self.details = ["Egress rule allows traffic to 0.0.0.0/0"]
                 return CheckResult.FAILED
             return CheckResult.PASSED
 
         # aws_security_group: inline egress blocks
         egress = conf.get("egress") or []
         if self._blocks_are_open(egress):
-            self.details = ["Security group has an egress rule open to 0.0.0.0/0"]
             return CheckResult.FAILED
         return CheckResult.PASSED
 
