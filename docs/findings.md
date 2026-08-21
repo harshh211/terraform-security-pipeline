@@ -187,3 +187,29 @@ analysis scope.
 data exfiltration and C2 beaconing. Detection, not prevention, is the control
 layer for this — VPC Flow Logs are enabled and shipped to a KMS-encrypted
 CloudWatch log group.
+
+## tfsec IAM wildcard findings — dismissed as false positives
+
+tfsec flags `ci_policy` (iam.tf) and `vpc_flow_log` (network.tf) for wildcard
+use violating least privilege. Both are dismissed. Neither policy contains
+`Action: "*"` or `Resource: "*"`:
+
+| Policy | Actions | Resource |
+|---|---|---|
+| `ci_policy` | 3 named `iam:` actions | `role/ci-deploy-target-*` |
+| `vpc_flow_log` | 5 named `logs:` actions | one log group ARN, `:*` suffix |
+
+The `*` tfsec objects to appears *inside* the resource ARN, not in place of it.
+Scoping to a naming-convention prefix is the recommended AWS pattern for
+delegating access to a class of resources — the alternative is enumerating
+every future role by name. For `vpc_flow_log`, the trailing `:*` is mandatory:
+log streams are created dynamically at write time and cannot be enumerated in
+advance.
+
+tfsec is pattern-matching on the character `*` rather than evaluating what the
+policy grants. CKV_CUSTOM_6 passes both, because it asks whether a broad grant
+is scoped — by Resource, by Condition, or both — rather than whether a wildcard
+character appears anywhere in the document.
+
+Same policies, opposite verdicts. The disagreement is about what "least
+privilege" means in a policy document, not about a detection gap in either tool.

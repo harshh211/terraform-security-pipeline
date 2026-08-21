@@ -129,6 +129,12 @@ resource "aws_s3_bucket_notification" "log_bucket" {
   eventbridge = true
 }
 
+resource "aws_s3_bucket_logging" "log_bucket" {
+  bucket        = aws_s3_bucket.log_bucket.id
+  target_bucket = aws_s3_bucket.replica_bucket.id
+  target_prefix = "log-bucket-log/"
+}
+
 # --- Replication target bucket ---
 # Shared destination for both data_bucket and log_bucket.
 

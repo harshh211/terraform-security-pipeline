@@ -30,6 +30,7 @@ resource "aws_db_instance" "app_db" {
   skip_final_snapshot                  = true
   iam_database_authentication_enabled  = true
   deletion_protection                  = true
+  backup_retention_period              = 7
   multi_az                             = true
   auto_minor_version_upgrade           = true
   copy_tags_to_snapshot                = true
