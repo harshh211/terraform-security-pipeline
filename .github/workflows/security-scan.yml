@@ -105,3 +105,15 @@ jobs:
         with:
           issue-number: ${{ github.event.pull_request.number }}
           body-path: /tmp/delta.md
+
+  policy-tests:
+    name: Custom policy unit tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: pip install checkov pytest
+
+      - name: Run policy tests
+        run: python -m pytest tests/ -v     
